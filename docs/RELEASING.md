@@ -84,36 +84,10 @@ The environment name is also part of the npm trusted-publisher identity and must
 sides. Branch protection is the source-review gate; environment approval is the separate release
 gate.
 
-### One-time first-package bootstrap
-
-npm requires the package to exist before its trusted publisher can be configured. The only token
-path is therefore a one-time bootstrap, never a fallback for trusted publication:
-
-1. Create a granular npm token with read/write package permission limited to the
-   `clockwork-kitten` scope and the shortest practical expiry. Check npm's **Bypass two-factor
-   authentication** setting; npm leaves it disabled by default, but non-interactive package
-   publication requires this token to bypass the publishing 2FA challenge. This bypass applies
-   only to the disposable bootstrap token, not to the account or permanent OIDC path.
-2. Add the token temporarily as `NPM_BOOTSTRAP_TOKEN` in the protected `crux-npm` environment (or
-   as a repository Actions secret if environment-secret administration is unavailable). Do not
-   put the value in an issue, pull request, workflow input, log, or chat.
-3. From **Actions → publish-crux → Run workflow**, select `main`, enter the first 0.x prerelease,
-   and enable **bootstrap**. Approve the `crux-npm` deployment.
-4. The bootstrap job rechecks that the package itself returns npm `404` after approval. It refuses
-   to run after any version exists, publishes with `--provenance` and `next`, then fails unless the
-   exact registry version and tarball integrity match and Sigstore cryptographically verifies the
-   signed SLSA subject, certificate transparency, Rekor inclusion, protected workflow identity,
-   protected `main` ref, GitHub-hosted runner, and `crux-npm` deployment environment.
-5. Immediately revoke the granular token in npm and delete `NPM_BOOTSTRAP_TOKEN` from GitHub.
-   Confirm the secret is gone before configuring or testing the permanent path.
-
-The regular `publish` job never reads this secret. There is no token fallback once the package
-exists.
-
 ### Configure permanent trusted publishing
 
-After the bootstrap package is public, an npm organization owner or package maintainer must open
-its **Settings → Trusted Publisher** page, choose **GitHub Actions**, and enter:
+An npm organization owner or package maintainer must open the package's
+**Settings → Trusted Publisher** page, choose **GitHub Actions**, and enter:
 
 - **Organization or user:** `clockwork-kitten`
 - **Repository:** `standards`
@@ -135,9 +109,8 @@ GitHub OIDC identity directly; no registry credential is present.
 ### Release procedure
 
 1. Confirm both `distribution / node-24` and `distribution / node-26` pass on protected `main`.
-2. Go to **Actions → publish-crux → Run workflow**, select `main`, leave **bootstrap** disabled,
-   and enter a new prerelease. Stable versions and versions without a prerelease suffix are
-   rejected.
+2. Go to **Actions → publish-crux → Run workflow**, select `main`, and enter a new prerelease.
+   Stable versions and versions without a prerelease suffix are rejected.
 3. Approve the `crux-npm` environment deployment.
 4. Confirm the workflow summary records the exact registry metadata URL and fields
    (`version`, `dist.tarball`, `dist.integrity`, `dist.attestations.url`, and
@@ -158,7 +131,53 @@ npm versions are immutable: retry a failed publication with the same version onl
 returns `404`; after a successful publish, increment the prerelease version. Releases use only the
 `next` dist-tag during 0.x prerelease development and never overwrite a published version.
 
-Keep `clockwork-kitten/studio-board#97` open when this repository setup merges. Close it only after
-the bootstrap evidence, token revocation and secret deletion, trusted-publisher configuration, and
-a subsequent tokenless OIDC release have all been recorded, including the npm URL, public tarball,
-and fetched attestation evidence.
+### Initial production evidence
+
+The initial release sequence completed on 2026-12-03/04 UTC:
+
+- Repository changes landed as standards
+  [`53937f3853e6f1474b29128477f9662b35e6e71a`](https://github.com/clockwork-kitten/standards/commit/53937f3853e6f1474b29128477f9662b35e6e71a),
+  [`431bfaeadbf84cea37f698aee0ad5bfac30361fd`](https://github.com/clockwork-kitten/standards/commit/431bfaeadbf84cea37f698aee0ad5bfac30361fd),
+  and
+  [`a8335bd6a5c5d930e2610d6cd3db25612a7c4ce2`](https://github.com/clockwork-kitten/standards/commit/a8335bd6a5c5d930e2610d6cd3db25612a7c4ce2).
+- [Bootstrap run 47235231916](https://github.com/clockwork-kitten/standards/actions/runs/47235231916)
+  created public `0.1.0-alpha.1` with provenance. The granular npm token was then revoked and the
+  temporary GitHub secret deleted. The repository and `crux-npm` environment now contain no npm
+  secret, and the workflow contains no token publication path.
+- npm trusted publishing is configured for organization `clockwork-kitten`, repository
+  `standards`, workflow `publish-crux.yml`, and environment `crux-npm`, with **Allow npm publish**
+  enabled and dist-tag management disabled. The environment remains restricted to protected
+  branches, requires reviewer `josephcarey`, permits self-review, and disallows administrator
+  bypass.
+- [Tokenless OIDC run 47244076792](https://github.com/clockwork-kitten/standards/actions/runs/47244076792)
+  published [`0.1.0-alpha.2`](https://www.npmjs.com/package/@clockwork-kitten/crux/v/0.1.0-alpha.2)
+  from protected `main` commit
+  `a8335bd6a5c5d930e2610d6cd3db25612a7c4ce2`. Node.js 24 and 26 distribution,
+  release-check, publish, and cryptographic post-publish verification all succeeded; the obsolete
+  bootstrap job skipped.
+- The [public tarball](https://registry.npmjs.org/@clockwork-kitten/crux/-/crux-0.1.0-alpha.2.tgz)
+  has 45 files, unpacked size `373536`, integrity
+  `sha512-lOb+164amhZze/TKLZR5ARPud+RQr0NejfF57CehKnw1m6CuVbNzauJtb6bh7imunwYPTkSaFDQ8p6uCG+HBHQ==`,
+  shasum `0e4903060f4c8f4539c18f61313b59d321cd92db`, and npm `gitHead`
+  `a8335bd6a5c5d930e2610d6cd3db25612a7c4ce2`.
+- The [npm attestation](https://registry.npmjs.org/-/npm/v1/attestations/@clockwork-kitten%2fcrux@0.1.0-alpha.2)
+  is SLSA v1 in a Sigstore v0.3 bundle. Verification passed against Fulcio, certificate
+  transparency, and Rekor, binding the package to GitHub Actions OIDC; the protected
+  `publish-crux.yml@refs/heads/main` workflow; the `crux-npm` environment; run 47244076792,
+  attempt 1; and the exact commit above. npm records the publisher as `GitHub Actions OIDC`.
+- The accidental account-created placeholder `0.0.0-stage` was unpublished. npm 11 and 12 reject
+  removal of `latest` with HTTP 400, so the approved cleanup moved it to `0.1.0-alpha.2`. The only
+  public versions are `0.1.0-alpha.1` and `0.1.0-alpha.2`; both `latest` and `next` resolve to
+  `0.1.0-alpha.2`.
+
+Operational lessons from the sequence are permanent release constraints:
+
+- `npm version` is workspace-coupled and can attempt unrelated dependency reconciliation. Mutate
+  only `packages/crux/package.json` with `npm pkg set "version=$VERSION" --workspaces=false`; keep
+  the committed source version at `0.0.0`, and re-pack after mutation.
+- The first package version may need registry propagation time before exact-version metadata and
+  attestations become readable. Post-publish verification therefore retries within a bounded
+  window and still requires exact integrity and provenance.
+- GitHub's current environment OIDC subject includes numeric owner and repository IDs as well as
+  names. Verification must bind that numeric subject plus the workflow, protected ref, environment,
+  run attempt, and source commit; do not accept the former names-only subject.
