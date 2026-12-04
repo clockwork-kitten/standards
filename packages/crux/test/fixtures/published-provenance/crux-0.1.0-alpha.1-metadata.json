@@ -1,0 +1,77 @@
+{
+  "bugs": { "url": "https://github.com/clockwork-kitten/standards/issues" },
+  "dist": {
+    "shasum": "b4fb05b57d6dfc0f17077d135d6c6bf44783ddb6",
+    "tarball": "https://registry.npmjs.org/@clockwork-kitten/crux/-/crux-0.1.0-alpha.1.tgz",
+    "fileCount": 45,
+    "integrity": "sha512-/ohAHDL+eOoJMP4dQIfho2HEayw0lWm+7PjFCPOm79H1BcnOIAcD9XGA8ymbjJm324raHNhR6IerzjspzueGsA==",
+    "signatures": [
+      {
+        "sig": "MEUCIBycPAqXjAFf80ZrntBsJplxb05uLa5Zt0Kz1JAjavtNAiEApqDuj7tlIpEha8jv4dw2L8vY0xqXp/l6jRgWlEi7Etk=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      },
+      {
+        "sig": "MEUCIE6fVnGFdxbv4Xlo9vNJ/zNG3ZphTpSWVRp8GzUMafXkAiEAq/j+1KGpW6UdmxM8OmPonPzis/eJvGydmlTC+UrD5+Q=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/@clockwork-kitten%2fcrux@0.1.0-alpha.1",
+      "provenance": { "predicateType": "https://slsa.dev/provenance/v1" }
+    },
+    "unpackedSize": 373396
+  },
+  "name": "@clockwork-kitten/crux",
+  "type": "module",
+  "exports": {
+    "./types": "./types/index.d.ts",
+    "./schemas/lock": "./schemas/lock.schema.json",
+    "./schemas/rule": "./schemas/rule.schema.json",
+    "./vectors/canon": "./vectors/canon.json",
+    "./schemas/bundle": "./schemas/bundle.schema.json",
+    "./schemas/policy": "./schemas/policy.schema.json",
+    "./schemas/context": "./schemas/context.schema.json",
+    "./schemas/profile": "./schemas/profile.schema.json",
+    "./vectors/conform": "./vectors/conform.json",
+    "./schemas/baseline": "./schemas/baseline.schema.json",
+    "./vectors/crucible": "./vectors/crucible.json",
+    "./schemas/exception": "./schemas/exception.schema.json",
+    "./schemas/fingerprint": "./schemas/fingerprint.schema.json",
+    "./schemas/suppression": "./schemas/suppression.schema.json",
+    "./schemas/engine-result": "./schemas/engine-result.schema.json",
+    "./schemas/conform-result": "./schemas/conform-result.schema.json",
+    "./schemas/vector-catalog": "./schemas/vector-catalog.schema.json",
+    "./schemas/engine-manifest": "./schemas/engine-manifest.schema.json",
+    "./policy/existing-behavior": "./policy/existing-behavior.json",
+    "./schemas/repository-policy": "./schemas/repository-policy.schema.json",
+    "./migration/legacy-disposition": "./migration/legacy-disposition.json",
+    "./schemas/suppression-registry": "./schemas/suppression-registry.schema.json",
+    "./schemas/migration-disposition": "./schemas/migration-disposition.schema.json",
+    "./reconciliation/existing-behavior": "./reconciliation/existing-behavior.json",
+    "./schemas/inventory-reconciliation": "./schemas/inventory-reconciliation.schema.json"
+  },
+  "gitHead": "431bfaeadbf84cea37f698aee0ad5bfac30361fd",
+  "license": "MIT",
+  "_npmUser": { "name": "knickkname", "email": "info@clockworkkitten.com" },
+  "homepage": "https://github.com/clockwork-kitten/standards#readme",
+  "repository": {
+    "url": "git+https://github.com/clockwork-kitten/standards.git",
+    "type": "git",
+    "directory": "packages/crux"
+  },
+  "_npmVersion": "12.2.3",
+  "description": "Inert policy schemas and generated TypeScript declarations for the Clockwork Kitten toolchain.",
+  "directories": {},
+  "maintainers": [
+    { "name": "knickkname", "email": "info@clockworkkitten.com" }
+  ],
+  "_nodeVersion": "24.22.3",
+  "publishConfig": { "tag": "next", "access": "public", "provenance": true },
+  "_hasShrinkwrap": false,
+  "_npmOperationalInternal": {
+    "tmp": "tmp/crux_0.1.0-alpha.1_1796345387154_0.8631180882899625",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "@clockwork-kitten/crux@0.1.0-alpha.1",
+  "version": "0.1.0-alpha.1"
+}

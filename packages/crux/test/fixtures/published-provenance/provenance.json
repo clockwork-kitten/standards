@@ -1,15 +1,33 @@
 {
-  "capturedAt": "2026-11-24T04:49:00Z",
-  "package": "vite@8.3.8",
+  "capturedAt": "2026-12-04T00:55:00Z",
+  "package": "@clockwork-kitten/crux@0.1.0-alpha.1",
   "sources": {
-    "attestation": "https://registry.npmjs.org/-/npm/v1/attestations/vite@8.3.8",
-    "metadata": "https://registry.npmjs.org/vite/8.3.8",
+    "attestation": "https://registry.npmjs.org/-/npm/v1/attestations/@clockwork-kitten%2fcrux@0.1.0-alpha.1",
+    "metadata": "https://registry.npmjs.org/@clockwork-kitten%2fcrux/0.1.0-alpha.1",
+    "publicationRun": "https://github.com/clockwork-kitten/standards/actions/runs/47235231916/attempts/1",
+    "repository": "https://api.github.com/repos/clockwork-kitten/standards",
     "trustedRoot": "https://tuf-repo-cdn.sigstore.dev"
   },
+  "repositoryIdentity": {
+    "ownerId": "288158341",
+    "ownerLogin": "clockwork-kitten",
+    "repositoryId": "1357578341",
+    "repositoryName": "standards"
+  },
+  "githubActionsContext": {
+    "actions": "true",
+    "commitSha": "431bfaeadbf84cea37f698aee0ad5bfac30361fd",
+    "eventName": "workflow_dispatch",
+    "ref": "refs/heads/main",
+    "repository": "clockwork-kitten/standards",
+    "runAttempt": "1",
+    "runId": "47235231916",
+    "serverUrl": "https://github.com"
+  },
   "sha256": {
-    "attestation": "5693c88ac2970d4862bbe82a94bd0ae79f4afdd85ac8647aaa5da9eec05f8f4e",
-    "metadata": "e45c8cdb038158e402b45739d43858ee8176fbbf11f6fb81cc85ec4890557b5c",
+    "attestation": "3e8638992a6660a2a6814de45c9c104c6f0c5083d7e4df20569703f49504c77d",
+    "metadata": "727ad8ca0cf45af074bbd9688ab9b87928634085158d55d02e70dbbac045c725",
     "trustedRoot": "98636891e1c38753e86993a27de9b3439789f20c3945dc11af169abe185b2ae5"
   },
-  "selection": "Public npm provenance emitted as a Sigstore v0.3 DSSE bundle by GitHub Actions with repository, workflow, ref, event, GitHub-hosted runner, OIDC subject, and deployment-environment certificate claims."
+  "selection": "First public Crux prerelease, emitted from protected main after crux-npm environment approval. The Fulcio certificate uses GitHub's numeric owner/repository OIDC subject and binds the publication workflow, ref, event, runner, repository, deployment environment, run, and merge commit."
 }
