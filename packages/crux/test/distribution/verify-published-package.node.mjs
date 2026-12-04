@@ -8,6 +8,7 @@ import {
   CRUX_IDENTITY,
   CRUX_REPOSITORY,
   derUtf8String,
+  githubActionsIdentity,
   githubEnvironmentSubject,
   verifyAttestation,
 } from "./verify-published-package.mjs";
@@ -40,8 +41,11 @@ const PROVENANCE_EVIDENCE = JSON.parse(
 );
 const TRUSTED_ROOT_JSON = JSON.parse(TRUSTED_ROOT_TEXT);
 const TRUSTED_ROOT = TrustedRoot.fromJSON(TRUSTED_ROOT_JSON);
+const FIXTURE_IDENTITY = githubActionsIdentity(
+  PROVENANCE_EVIDENCE.githubActionsContext,
+);
 
-function fixtureOptions(identity = CRUX_IDENTITY) {
+function fixtureOptions(identity = FIXTURE_IDENTITY) {
   return {
     identity,
     integrity: METADATA.dist.integrity,
@@ -53,8 +57,8 @@ function fixtureOptions(identity = CRUX_IDENTITY) {
 
 function mutatedIdentity(oid, value) {
   return {
-    ...CRUX_IDENTITY,
-    oidClaims: { ...CRUX_IDENTITY.oidClaims, [oid]: value },
+    ...FIXTURE_IDENTITY,
+    oidClaims: { ...FIXTURE_IDENTITY.oidClaims, [oid]: value },
   };
 }
 
@@ -89,8 +93,16 @@ test("verifies the captured Crux npm provenance and numeric repository identity"
     result.mediaType,
     "application/vnd.dev.sigstore.bundle.v0.3+json",
   );
-  assert.equal(result.signerIdentity, CRUX_IDENTITY.certificateIdentity);
+  assert.equal(result.signerIdentity, FIXTURE_IDENTITY.certificateIdentity);
+  assert.equal(
+    result.commitSha,
+    PROVENANCE_EVIDENCE.githubActionsContext.commitSha,
+  );
   assert.equal(result.deploymentEnvironment, "crux-npm");
+  assert.equal(
+    result.runInvocation,
+    PROVENANCE_EVIDENCE.sources.publicationRun,
+  );
   assert.equal(result.transparencyLogEntries, 1);
   assert.deepEqual(
     derUtf8String("crux-npm"),
@@ -124,6 +136,7 @@ for (const [name, oid, value] of [
   ],
   ["repository ID", "1.3.6.1.4.1.57264.1.15", "1357578342"],
   ["owner ID", "1.3.6.1.4.1.57264.1.17", "288158342"],
+  ["commit", "1.3.6.1.4.1.57264.1.19", "0".repeat(40)],
   [
     "workflow signer",
     "1.3.6.1.4.1.57264.1.9",
@@ -131,6 +144,11 @@ for (const [name, oid, value] of [
   ],
   ["ref", "1.3.6.1.4.1.57264.1.14", "refs/heads/attacker"],
   ["event", "1.3.6.1.4.1.57264.1.20", "pull_request"],
+  [
+    "run attempt",
+    "1.3.6.1.4.1.57264.1.21",
+    "https://github.com/clockwork-kitten/standards/actions/runs/47235231916/attempts/2",
+  ],
   ["runner environment", "1.3.6.1.4.1.57264.1.11", "self-hosted"],
   [
     "OIDC subject",
@@ -173,12 +191,31 @@ test("rejects invalid GitHub repository identity components", () => {
   );
 });
 
+test("requires trusted GitHub Actions production context", () => {
+  assert.throws(
+    () =>
+      githubActionsIdentity({
+        ...PROVENANCE_EVIDENCE.githubActionsContext,
+        actions: "false",
+      }),
+    /requires GitHub Actions/,
+  );
+  assert.throws(
+    () =>
+      githubActionsIdentity({
+        ...PROVENANCE_EVIDENCE.githubActionsContext,
+        ref: "refs/heads/attacker",
+      }),
+    /unexpected GitHub Actions ref/,
+  );
+});
+
 test("rejects a mismatched workflow SAN", async () => {
   await assert.rejects(
     verifyAttestation(
       ATTESTATION,
       fixtureOptions({
-        ...CRUX_IDENTITY,
+        ...FIXTURE_IDENTITY,
         certificateIdentityPattern: "attacker",
       }),
     ),

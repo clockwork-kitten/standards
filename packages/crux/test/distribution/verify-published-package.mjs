@@ -47,6 +47,12 @@ export const CRUX_IDENTITY = {
     ),
   },
 };
+const GITHUB_ACTIONS_CONTEXT = {
+  eventName: "workflow_dispatch",
+  ref: "refs/heads/main",
+  repository: "clockwork-kitten/standards",
+  serverUrl: "https://github.com",
+};
 const PACKAGE_NAME = "@clockwork-kitten/crux";
 const PACKAGE_PATH = "@clockwork-kitten%2fcrux";
 const PROVENANCE_PREDICATE = "https://slsa.dev/provenance/v1";
@@ -59,6 +65,54 @@ const RETRY_COUNT =
 export function derUtf8String(value) {
   const bytes = Buffer.from(value, "utf8");
   return Buffer.concat([Buffer.from([12]), derLength(bytes.length), bytes]);
+}
+
+export function githubActionsIdentity(context) {
+  for (const [field, expected] of Object.entries(GITHUB_ACTIONS_CONTEXT)) {
+    if (context[field] !== expected) {
+      throw new Error(
+        `unexpected GitHub Actions ${field}: ${context[field] ?? ""}`,
+      );
+    }
+  }
+  if (context.actions !== "true") {
+    throw new Error("published package verification requires GitHub Actions");
+  }
+  if (!/^[0-9a-f]{40}$/.test(context.commitSha ?? "")) {
+    throw new Error(
+      `invalid GitHub Actions commit SHA: ${context.commitSha ?? ""}`,
+    );
+  }
+  if (!/^[1-9][0-9]*$/.test(context.runId ?? "")) {
+    throw new Error(`invalid GitHub Actions run ID: ${context.runId ?? ""}`);
+  }
+  if (!/^[1-9][0-9]*$/.test(context.runAttempt ?? "")) {
+    throw new Error(
+      `invalid GitHub Actions run attempt: ${context.runAttempt ?? ""}`,
+    );
+  }
+  const runInvocation = `${context.serverUrl}/${context.repository}/actions/runs/${context.runId}/attempts/${context.runAttempt}`;
+  return {
+    ...CRUX_IDENTITY,
+    oidClaims: {
+      ...CRUX_IDENTITY.oidClaims,
+      "1.3.6.1.4.1.57264.1.19": context.commitSha,
+      "1.3.6.1.4.1.57264.1.21": runInvocation,
+    },
+  };
+}
+
+export function githubActionsIdentityFromEnvironment(environment) {
+  return githubActionsIdentity({
+    actions: environment.GITHUB_ACTIONS,
+    commitSha: environment.GITHUB_SHA,
+    eventName: environment.GITHUB_EVENT_NAME,
+    ref: environment.GITHUB_REF,
+    repository: environment.GITHUB_REPOSITORY,
+    runAttempt: environment.GITHUB_RUN_ATTEMPT,
+    runId: environment.GITHUB_RUN_ID,
+    serverUrl: environment.GITHUB_SERVER_URL,
+  });
 }
 
 export function githubEnvironmentSubject(repository, environment) {
@@ -136,9 +190,11 @@ export async function verifyAttestation(
   return {
     certificateIdentity: identity.certificateIdentity,
     certificateIssuer: identity.certificateIssuer,
+    commitSha: identity.oidClaims["1.3.6.1.4.1.57264.1.19"],
     deploymentEnvironment: identity.oidClaims["1.3.6.1.4.1.57264.1.23"],
     mediaType: provenance.bundle.mediaType,
     predicateType: provenance.predicateType,
+    runInvocation: identity.oidClaims["1.3.6.1.4.1.57264.1.21"],
     signerIdentity: signer.identity?.subjectAlternativeName,
     subject: expectedSubject,
     transparencyLogEntries:
@@ -236,7 +292,7 @@ function verifyMetadata(metadata, version) {
   return { attestationUrl, integrity, predicateType, tarball };
 }
 
-async function verifyPublishedPackage(version) {
+async function verifyPublishedPackage(version, identity) {
   const metadataUrl = `${REGISTRY}/${PACKAGE_PATH}/${version}`;
   let lastError;
 
@@ -253,7 +309,7 @@ async function verifyPublishedPackage(version) {
       }
       const attestation = await verifyAttestation(
         await fetchJson(fields.attestationUrl),
-        { integrity: fields.integrity, version },
+        { identity, integrity: fields.integrity, version },
       );
       return { attestation, metadataUrl, version, ...fields };
     } catch (error) {
@@ -279,7 +335,8 @@ if (
     throw new Error("usage: verify-published-package.mjs <version>");
   }
 
-  const evidence = await verifyPublishedPackage(version);
+  const identity = githubActionsIdentityFromEnvironment(process.env);
+  const evidence = await verifyPublishedPackage(version, identity);
   const output = JSON.stringify(evidence, undefined, 2);
   console.log(output);
 

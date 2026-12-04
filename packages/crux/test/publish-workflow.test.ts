@@ -90,6 +90,11 @@ describe("Crux publication workflow", () => {
     expect(verifier).toContain("subjectAlternativeName");
     expect(verifier).toContain("extensions: { issuer:");
     expect(verifier).toContain(
+      "githubActionsIdentityFromEnvironment(process.env)",
+    );
+    expect(verifier).toContain('"1.3.6.1.4.1.57264.1.19": context.commitSha');
+    expect(verifier).toContain('"1.3.6.1.4.1.57264.1.21": runInvocation');
+    expect(verifier).toContain(
       '"1.3.6.1.4.1.57264.1.23": DEPLOYMENT_ENVIRONMENT',
     );
     expect(verifier).toContain(

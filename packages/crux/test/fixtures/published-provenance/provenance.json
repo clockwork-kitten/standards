@@ -14,6 +14,16 @@
     "repositoryId": "1357578341",
     "repositoryName": "standards"
   },
+  "githubActionsContext": {
+    "actions": "true",
+    "commitSha": "431bfaeadbf84cea37f698aee0ad5bfac30361fd",
+    "eventName": "workflow_dispatch",
+    "ref": "refs/heads/main",
+    "repository": "clockwork-kitten/standards",
+    "runAttempt": "1",
+    "runId": "47235231916",
+    "serverUrl": "https://github.com"
+  },
   "sha256": {
     "attestation": "3e8638992a6660a2a6814de45c9c104c6f0c5083d7e4df20569703f49504c77d",
     "metadata": "727ad8ca0cf45af074bbd9688ab9b87928634085158d55d02e70dbbac045c725",
