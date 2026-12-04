@@ -207,7 +207,8 @@ reruns the packed-artifact checks, and publishes with public access and npm
 OIDC provenance. Published versions are immutable. The moving `next` dist-tag
 may advance to a newer prerelease; the workflow never publishes `latest`.
 Pull-request and ordinary push runs execute distribution tests only and cannot
-reach the protected publication job.
+reach the protected publication job. There is no token, bootstrap, or fallback
+publication path in the repository.
 
 Repository administrators must configure the npm trusted publisher and the
 protected `crux-npm` GitHub environment before the first release. The exact

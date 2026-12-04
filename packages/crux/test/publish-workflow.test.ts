@@ -20,6 +20,7 @@ const VERIFIER_PATH = fileURLToPath(
   new URL("distribution/verify-published-package.mjs", import.meta.url),
 );
 const VERSION_COMMAND = 'npm pkg set "version=$VERSION" --workspaces=false';
+const PACKAGE_PATH = fileURLToPath(new URL("../package.json", import.meta.url));
 
 async function copyFixtureFile(
   fixtureRoot: string,
@@ -48,30 +49,36 @@ async function listFixtureFiles(
 }
 
 describe("Crux publication workflow", () => {
-  test("keeps bootstrap one-time, manual, protected, and token-isolated", async () => {
+  test("keeps publication manual, protected, and OIDC-only", async () => {
     const workflow = await readFile(WORKFLOW_PATH, "utf8");
 
-    expect(workflow).toContain("type: boolean");
-    expect(workflow).toContain("default: false");
     expect(workflow).toContain(
       "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'",
     );
     expect(workflow).toContain(
-      "bootstrap is permanently disabled once any package version exists",
+      String.raw`^0\.[0-9]+\.[0-9]+-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*$`,
     );
-    expect(workflow).toContain("Refuse bootstrap after package creation");
     expect(workflow).toContain(
-      "bootstrap is permanently disabled (registry HTTP $status)",
+      "@clockwork-kitten/crux@$VERSION already exists and cannot be replaced",
+    );
+    expect(workflow).toContain("Recheck immutable version after approval");
+    expect(workflow).toContain(
+      "version is no longer unpublished (registry HTTP $status)",
     );
     expect(workflow).toContain("environment: crux-npm");
-    expect(workflow.match(/environment: crux-npm/g)).toHaveLength(2);
+    expect(workflow.match(/environment: crux-npm/g)).toHaveLength(1);
+    expect(workflow).toContain("group: crux-npm-publish");
+    expect(workflow).toContain("cancel-in-progress: false");
+    expect(workflow).toContain("id-token: write");
+    expect(workflow.match(/id-token: write/g)).toHaveLength(1);
     expect(workflow).toContain(
-      "NODE_AUTH_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}",
+      "npx --yes npm@12.2.3 publish --access public --provenance --tag next",
     );
-    expect(workflow.match(/NODE_AUTH_TOKEN:/g)).toHaveLength(1);
-    expect(workflow).toContain(
-      "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.bootstrap",
-    );
+    expect(workflow).not.toContain("bootstrap");
+    expect(workflow).not.toContain("NPM_BOOTSTRAP_TOKEN");
+    expect(workflow).not.toContain("NODE_AUTH_TOKEN");
+    expect(workflow).not.toContain("secrets.");
+    expect(workflow).not.toContain("--tag latest");
   });
 
   test("requires exact registry metadata and signed provenance evidence", async () => {
@@ -80,10 +87,10 @@ describe("Crux publication workflow", () => {
 
     expect(
       workflow.match(/verify-published-package\.mjs "\$VERSION"/g),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
     expect(
       workflow.match(/npm ci --ignore-scripts --no-audit --no-fund/g),
-    ).toHaveLength(3);
+    ).toHaveLength(2);
     expect(workflow).toContain("Verify captured npm provenance");
     expect(verifier).toContain("new Verifier(");
     expect(verifier).toContain("bundleFromJSON(provenance.bundle)");
@@ -122,12 +129,17 @@ describe("Crux publication workflow", () => {
 
   test("sets only the ephemeral Crux version without reconciling the workspace", async () => {
     const workflow = await readFile(WORKFLOW_PATH, "utf8");
+    const sourcePackage = JSON.parse(await readFile(PACKAGE_PATH, "utf8")) as {
+      version: string;
+    };
     const formerCommandFixture = await mkdtemp(
       join(tmpdir(), "crux-former-version-"),
     );
     const fixtureRoot = await mkdtemp(join(tmpdir(), "crux-version-"));
 
     try {
+      expect(sourcePackage.version).toBe("0.0.0");
+
       for (const repositoryPath of [
         "package.json",
         "bun.lock",
@@ -166,18 +178,18 @@ describe("Crux publication workflow", () => {
         "crux",
         "package.json",
       );
-      const sourcePackage = JSON.parse(
+      const fixturePackage = JSON.parse(
         await readFile(cruxPackagePath, "utf8"),
       ) as { scripts?: Record<string, string>; version: string };
-      expect(sourcePackage.version).toBe("0.0.0");
+      expect(fixturePackage.version).toBe("0.0.0");
 
-      sourcePackage.scripts = {
+      fixturePackage.scripts = {
         preversion:
           "node -e \"require('node:fs').writeFileSync('lifecycle-ran', '')\"",
       };
       await writeFile(
         cruxPackagePath,
-        `${JSON.stringify(sourcePackage, undefined, 2)}\n`,
+        `${JSON.stringify(fixturePackage, undefined, 2)}\n`,
       );
 
       const beforeFiles = await listFixtureFiles(fixtureRoot);
@@ -191,7 +203,7 @@ describe("Crux publication workflow", () => {
       );
       const lockBefore = await readFile(join(fixtureRoot, "bun.lock"), "utf8");
 
-      expect(workflow.split(VERSION_COMMAND)).toHaveLength(3);
+      expect(workflow.split(VERSION_COMMAND)).toHaveLength(2);
       expect(workflow).not.toContain(
         'npm version "$VERSION" --no-git-tag-version',
       );
