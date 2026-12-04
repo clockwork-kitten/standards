@@ -133,22 +133,29 @@ returns `404`; after a successful publish, increment the prerelease version. Rel
 
 ### Initial production evidence
 
-The initial release sequence completed on 2026-12-03/04 UTC:
+The initial release sequence completed on 2026-12-03/04 UTC. The evidence below deliberately
+separates public or cryptographically verified facts from operator attestations about account-side
+actions. npm package provenance authenticates the published artifact and its GitHub Actions
+identity; it does not attest token lifecycle, GitHub secret deletion, npm form settings, manual
+unpublishing, or manual dist-tag changes.
 
+#### Public and cryptographically verified record
+
+- [Run 47233324989](https://github.com/clockwork-kitten/standards/actions/runs/47233324989)
+  reached signed provenance creation and published that statement to the transparency log, but
+  npm rejected the registry `PUT` with `404 Scope not found`. The publish step failed, its
+  post-publish verification step did not run, and `@clockwork-kitten/crux` remained absent from
+  the public registry. The signed statement from this failed attempt is not evidence that a
+  package artifact was published.
+- After the scope correction described below,
+  [run 47235231916](https://github.com/clockwork-kitten/standards/actions/runs/47235231916)
+  created public `0.1.0-alpha.1` with provenance. Its public registry metadata and captured
+  Sigstore fixture provide the artifact evidence.
 - Repository changes landed as standards
   [`53937f3853e6f1474b29128477f9662b35e6e71a`](https://github.com/clockwork-kitten/standards/commit/53937f3853e6f1474b29128477f9662b35e6e71a),
   [`431bfaeadbf84cea37f698aee0ad5bfac30361fd`](https://github.com/clockwork-kitten/standards/commit/431bfaeadbf84cea37f698aee0ad5bfac30361fd),
   and
   [`a8335bd6a5c5d930e2610d6cd3db25612a7c4ce2`](https://github.com/clockwork-kitten/standards/commit/a8335bd6a5c5d930e2610d6cd3db25612a7c4ce2).
-- [Bootstrap run 47235231916](https://github.com/clockwork-kitten/standards/actions/runs/47235231916)
-  created public `0.1.0-alpha.1` with provenance. The granular npm token was then revoked and the
-  temporary GitHub secret deleted. The repository and `crux-npm` environment now contain no npm
-  secret, and the workflow contains no token publication path.
-- npm trusted publishing is configured for organization `clockwork-kitten`, repository
-  `standards`, workflow `publish-crux.yml`, and environment `crux-npm`, with **Allow npm publish**
-  enabled and dist-tag management disabled. The environment remains restricted to protected
-  branches, requires reviewer `josephcarey`, permits self-review, and disallows administrator
-  bypass.
 - [Tokenless OIDC run 47244076792](https://github.com/clockwork-kitten/standards/actions/runs/47244076792)
   published [`0.1.0-alpha.2`](https://www.npmjs.com/package/@clockwork-kitten/crux/v/0.1.0-alpha.2)
   from protected `main` commit
@@ -165,10 +172,34 @@ The initial release sequence completed on 2026-12-03/04 UTC:
   transparency, and Rekor, binding the package to GitHub Actions OIDC; the protected
   `publish-crux.yml@refs/heads/main` workflow; the `crux-npm` environment; run 47244076792,
   attempt 1; and the exact commit above. npm records the publisher as `GitHub Actions OIDC`.
-- The accidental account-created placeholder `0.0.0-stage` was unpublished. npm 11 and 12 reject
-  removal of `latest` with HTTP 400, so the approved cleanup moved it to `0.1.0-alpha.2`. The only
-  public versions are `0.1.0-alpha.1` and `0.1.0-alpha.2`; both `latest` and `next` resolve to
-  `0.1.0-alpha.2`.
+- Public registry metadata currently lists only `0.1.0-alpha.1` and `0.1.0-alpha.2`; both `latest`
+  and `next` resolve to `0.1.0-alpha.2`. This verifies the final public state, not the manual
+  account actions that produced it.
+
+#### Operator attestations and settings snapshots
+
+The operator recorded the account-side sequence in this exact order. These statements are human
+attestations, not claims authenticated by the npm package provenance:
+
+1. Run 47233324989 used the initial short-lived token and failed because the npm scope did not
+   exist; no package artifact was created.
+2. The `clockwork-kitten` npm organization and scope were created.
+3. The token used by the failed run was revoked and its temporary GitHub secret was deleted.
+4. A fresh, short-lived token authorized for the new scope was installed as the temporary GitHub
+   secret.
+5. Run 47235231916 used that fresh token to create public `0.1.0-alpha.1`.
+6. The successful bootstrap token was then revoked and the temporary GitHub secret was deleted.
+   Current GitHub API snapshots show no npm secret in either the repository or `crux-npm`
+   environment, while the repository workflow independently shows that no token publication path
+   remains.
+7. npm trusted publishing was configured for organization `clockwork-kitten`, repository
+   `standards`, workflow `publish-crux.yml`, and environment `crux-npm`, with **Allow npm publish**
+   enabled and dist-tag management disabled. The current GitHub environment settings independently
+   show protected branches only, required reviewer `josephcarey`, self-review allowed, and
+   administrator bypass disabled.
+8. The accidental account-created placeholder `0.0.0-stage` was manually unpublished. npm 11 and
+   12 rejected removal of `latest` with HTTP 400, so the approved cleanup manually moved `latest`
+   to `0.1.0-alpha.2`.
 
 Operational lessons from the sequence are permanent release constraints:
 
