@@ -128,7 +128,7 @@ jobs:
         working-directory: packages/crux
         env:
           VERSION: ${{ inputs.version }}
-        run: npm version "$VERSION" --no-git-tag-version
+        run: npm pkg set "version=$VERSION" --workspaces=false
       - name: Reverify versioned packed distribution
         run: node packages/crux/test/distribution/verify-package.mjs
       - name: Install provenance verifier
@@ -174,7 +174,7 @@ jobs:
         working-directory: packages/crux
         env:
           VERSION: ${{ inputs.version }}
-        run: npm version "$VERSION" --no-git-tag-version
+        run: npm pkg set "version=$VERSION" --workspaces=false
       - name: Reverify versioned packed distribution
         run: node packages/crux/test/distribution/verify-package.mjs
       - name: Install provenance verifier
