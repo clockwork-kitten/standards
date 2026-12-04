@@ -143,9 +143,10 @@ GitHub OIDC identity directly; no registry credential is present.
    (`version`, `dist.tarball`, `dist.integrity`, `dist.attestations.url`, and
    `dist.attestations.provenance.predicateType`) plus the cryptographically verified
    Sigstore/SLSA identity and attestation evidence. Verification requires certificate and Rekor
-   transparency inclusion plus the exact protected workflow, repository, ref, GitHub-hosted
-   runner, trigger, and `crux-npm` environment identity. A zero exit from `npm publish` alone is
-   not success.
+   transparency inclusion plus the exact protected workflow, repository name and numeric
+   owner/repository IDs, ref, GitHub-hosted runner, trigger, and `crux-npm` environment identity.
+   GitHub's current environment subject includes both names and IDs; the legacy names-only subject
+   is not accepted. A zero exit from `npm publish` alone is not success.
 5. Verify the package page at
    `https://www.npmjs.com/package/@clockwork-kitten/crux/v/<version>` and its provenance badge.
    Keep the workflow run URL and the exact 45-file

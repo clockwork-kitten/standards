@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import test from "node:test";
 
 import {
+  CRUX_IDENTITY,
+  CRUX_REPOSITORY,
   derUtf8String,
+  githubEnvironmentSubject,
   verifyAttestation,
 } from "./verify-published-package.mjs";
 
@@ -17,36 +21,27 @@ const FIXTURE_ROOT = new URL(
   "../fixtures/published-provenance/",
   import.meta.url,
 );
-const ATTESTATION = JSON.parse(
-  await readFile(new URL("vite-8.3.8-attestation.json", FIXTURE_ROOT), "utf8"),
+const ATTESTATION_TEXT = await readFile(
+  new URL("crux-0.1.0-alpha.1-attestation.json", FIXTURE_ROOT),
+  "utf8",
 );
-const METADATA = JSON.parse(
-  await readFile(new URL("vite-8.3.8-metadata.json", FIXTURE_ROOT), "utf8"),
+const METADATA_TEXT = await readFile(
+  new URL("crux-0.1.0-alpha.1-metadata.json", FIXTURE_ROOT),
+  "utf8",
 );
-const TRUSTED_ROOT_JSON = JSON.parse(
-  await readFile(new URL("sigstore-trusted-root.json", FIXTURE_ROOT), "utf8"),
+const TRUSTED_ROOT_TEXT = await readFile(
+  new URL("sigstore-trusted-root.json", FIXTURE_ROOT),
+  "utf8",
 );
+const ATTESTATION = JSON.parse(ATTESTATION_TEXT);
+const METADATA = JSON.parse(METADATA_TEXT);
+const PROVENANCE_EVIDENCE = JSON.parse(
+  await readFile(new URL("provenance.json", FIXTURE_ROOT), "utf8"),
+);
+const TRUSTED_ROOT_JSON = JSON.parse(TRUSTED_ROOT_TEXT);
 const TRUSTED_ROOT = TrustedRoot.fromJSON(TRUSTED_ROOT_JSON);
 
-const WORKFLOW_IDENTITY =
-  "https://github.com/vitejs/vite/.github/workflows/publish.yml@refs/heads/main";
-const VITE_IDENTITY = {
-  certificateIdentity: WORKFLOW_IDENTITY,
-  certificateIdentityPattern: String.raw`^https://github\.com/vitejs/vite/\.github/workflows/publish\.yml@refs/heads/main$`,
-  certificateIssuer: "https://token.actions.githubusercontent.com",
-  oidClaims: {
-    "1.3.6.1.4.1.57264.1.9": WORKFLOW_IDENTITY,
-    "1.3.6.1.4.1.57264.1.11": "github-hosted",
-    "1.3.6.1.4.1.57264.1.12": "https://github.com/vitejs/vite",
-    "1.3.6.1.4.1.57264.1.14": "refs/heads/main",
-    "1.3.6.1.4.1.57264.1.18": WORKFLOW_IDENTITY,
-    "1.3.6.1.4.1.57264.1.20": "push",
-    "1.3.6.1.4.1.57264.1.23": "Release",
-    "1.3.6.1.4.1.57264.1.24": "repo:vitejs/vite:environment:Release",
-  },
-};
-
-function fixtureOptions(identity = VITE_IDENTITY) {
+function fixtureOptions(identity = CRUX_IDENTITY) {
   return {
     identity,
     integrity: METADATA.dist.integrity,
@@ -58,14 +53,14 @@ function fixtureOptions(identity = VITE_IDENTITY) {
 
 function mutatedIdentity(oid, value) {
   return {
-    ...VITE_IDENTITY,
-    oidClaims: { ...VITE_IDENTITY.oidClaims, [oid]: value },
+    ...CRUX_IDENTITY,
+    oidClaims: { ...CRUX_IDENTITY.oidClaims, [oid]: value },
   };
 }
 
 function mutatePayload(document, mutate) {
   const copy = structuredClone(document);
-  const envelope = copy.attestations[0].bundle.dsseEnvelope;
+  const envelope = provenanceAttestation(copy).bundle.dsseEnvelope;
   const statement = JSON.parse(
     Buffer.from(envelope.payload, "base64").toString("utf8"),
   );
@@ -74,28 +69,65 @@ function mutatePayload(document, mutate) {
   return copy;
 }
 
-test("verifies the captured npm v0.3 provenance and DER identity", async () => {
+function provenanceAttestation(document) {
+  const provenance = document.attestations.find(
+    (attestation) =>
+      attestation.predicateType === "https://slsa.dev/provenance/v1",
+  );
+  assert.ok(provenance);
+  return provenance;
+}
+
+function sha256(value) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+test("verifies the captured Crux npm provenance and numeric repository identity", async () => {
   const result = await verifyAttestation(ATTESTATION, fixtureOptions());
 
   assert.equal(
     result.mediaType,
     "application/vnd.dev.sigstore.bundle.v0.3+json",
   );
-  assert.equal(result.signerIdentity, WORKFLOW_IDENTITY);
-  assert.equal(result.deploymentEnvironment, "Release");
+  assert.equal(result.signerIdentity, CRUX_IDENTITY.certificateIdentity);
+  assert.equal(result.deploymentEnvironment, "crux-npm");
   assert.equal(result.transparencyLogEntries, 1);
   assert.deepEqual(
-    derUtf8String("Release"),
-    Buffer.from([12, 7, ...Buffer.from("Release")]),
+    derUtf8String("crux-npm"),
+    Buffer.from([12, 8, ...Buffer.from("crux-npm")]),
+  );
+  assert.equal(
+    CRUX_IDENTITY.oidClaims["1.3.6.1.4.1.57264.1.24"],
+    githubEnvironmentSubject(CRUX_REPOSITORY, "crux-npm"),
+  );
+  assert.deepEqual(PROVENANCE_EVIDENCE.repositoryIdentity, CRUX_REPOSITORY);
+  assert.equal(
+    PROVENANCE_EVIDENCE.sources.publicationRun,
+    "https://github.com/clockwork-kitten/standards/actions/runs/47235231916/attempts/1",
+  );
+  assert.equal(
+    PROVENANCE_EVIDENCE.sha256.attestation,
+    sha256(ATTESTATION_TEXT),
+  );
+  assert.equal(PROVENANCE_EVIDENCE.sha256.metadata, sha256(METADATA_TEXT));
+  assert.equal(
+    PROVENANCE_EVIDENCE.sha256.trustedRoot,
+    sha256(TRUSTED_ROOT_TEXT),
   );
 });
 
 for (const [name, oid, value] of [
-  ["repository", "1.3.6.1.4.1.57264.1.12", "https://github.com/attacker/vite"],
+  [
+    "repository URL",
+    "1.3.6.1.4.1.57264.1.12",
+    "https://github.com/clockwork-kitten/attacker",
+  ],
+  ["repository ID", "1.3.6.1.4.1.57264.1.15", "1357578342"],
+  ["owner ID", "1.3.6.1.4.1.57264.1.17", "288158342"],
   [
     "workflow signer",
     "1.3.6.1.4.1.57264.1.9",
-    "https://github.com/vitejs/vite/.github/workflows/other.yml@refs/heads/main",
+    "https://github.com/clockwork-kitten/standards/.github/workflows/other.yml@refs/heads/main",
   ],
   ["ref", "1.3.6.1.4.1.57264.1.14", "refs/heads/attacker"],
   ["event", "1.3.6.1.4.1.57264.1.20", "pull_request"],
@@ -103,7 +135,10 @@ for (const [name, oid, value] of [
   [
     "OIDC subject",
     "1.3.6.1.4.1.57264.1.24",
-    "repo:vitejs/vite:environment:Attacker",
+    githubEnvironmentSubject(
+      { ...CRUX_REPOSITORY, repositoryId: "1357578342" },
+      "crux-npm",
+    ),
   ],
   ["deployment environment", "1.3.6.1.4.1.57264.1.23", "Attacker"],
 ]) {
@@ -116,12 +151,34 @@ for (const [name, oid, value] of [
   });
 }
 
+test("rejects the legacy textual GitHub OIDC subject", async () => {
+  const identity = mutatedIdentity(
+    "1.3.6.1.4.1.57264.1.24",
+    "repo:clockwork-kitten/standards:environment:crux-npm",
+  );
+  await assert.rejects(
+    verifyAttestation(ATTESTATION, fixtureOptions(identity)),
+    /invalid certificate extension/,
+  );
+});
+
+test("rejects invalid GitHub repository identity components", () => {
+  assert.throws(
+    () =>
+      githubEnvironmentSubject(
+        { ...CRUX_REPOSITORY, ownerId: "clockwork-kitten" },
+        "crux-npm",
+      ),
+    /invalid GitHub repository ownerId/,
+  );
+});
+
 test("rejects a mismatched workflow SAN", async () => {
   await assert.rejects(
     verifyAttestation(
       ATTESTATION,
       fixtureOptions({
-        ...VITE_IDENTITY,
+        ...CRUX_IDENTITY,
         certificateIdentityPattern: "attacker",
       }),
     ),
@@ -171,19 +228,20 @@ test("rejects an altered signed SLSA digest", async () => {
 
 test("rejects an altered signature", async () => {
   const mutated = structuredClone(ATTESTATION);
-  const signature = mutated.attestations[0].bundle.dsseEnvelope.signatures[0];
+  const signature =
+    provenanceAttestation(mutated).bundle.dsseEnvelope.signatures[0];
   const bytes = Buffer.from(signature.sig, "base64");
   bytes[0] ^= 255;
   signature.sig = bytes.toString("base64");
   await assert.rejects(
     verifyAttestation(mutated, fixtureOptions()),
-    /timestamp could not be verified|signature verification failed/,
+    /signature verification failed|timestamp could not be verified|tlog entry signature mismatch/,
   );
 });
 
 test("rejects legacy bundle media types", async () => {
   const mutated = structuredClone(ATTESTATION);
-  mutated.attestations[0].bundle.mediaType =
+  provenanceAttestation(mutated).bundle.mediaType =
     "application/vnd.dev.sigstore.bundle+json;version=0.2";
   await assert.rejects(
     verifyAttestation(mutated, fixtureOptions()),
@@ -193,9 +251,9 @@ test("rejects legacy bundle media types", async () => {
 
 test("rejects missing transparency evidence", async () => {
   const mutated = structuredClone(ATTESTATION);
-  mutated.attestations[0].bundle.verificationMaterial.tlogEntries = [];
+  provenanceAttestation(mutated).bundle.verificationMaterial.tlogEntries = [];
   await assert.rejects(
     verifyAttestation(mutated, fixtureOptions()),
-    /expected 1 tlog entries, got 0/,
+    /expected 1 (timestamps|tlog entries), got 0/,
   );
 });

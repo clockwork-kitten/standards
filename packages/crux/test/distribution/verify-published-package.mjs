@@ -19,7 +19,15 @@ const CERTIFICATE_IDENTITY =
   "https://github.com/clockwork-kitten/standards/.github/workflows/publish-crux.yml@refs/heads/main";
 const CERTIFICATE_IDENTITY_PATTERN = String.raw`^https://github\.com/clockwork-kitten/standards/\.github/workflows/publish-crux\.yml@refs/heads/main$`;
 const CERTIFICATE_ISSUER = "https://token.actions.githubusercontent.com";
-const CRUX_IDENTITY = {
+// GitHub REST repository identity; the captured provenance fixture records its source and date.
+export const CRUX_REPOSITORY = {
+  ownerId: "288158341",
+  ownerLogin: "clockwork-kitten",
+  repositoryId: "1357578341",
+  repositoryName: "standards",
+};
+const DEPLOYMENT_ENVIRONMENT = "crux-npm";
+export const CRUX_IDENTITY = {
   certificateIdentity: CERTIFICATE_IDENTITY,
   certificateIdentityPattern: CERTIFICATE_IDENTITY_PATTERN,
   certificateIssuer: CERTIFICATE_ISSUER,
@@ -28,23 +36,44 @@ const CRUX_IDENTITY = {
     "1.3.6.1.4.1.57264.1.11": "github-hosted",
     "1.3.6.1.4.1.57264.1.12": "https://github.com/clockwork-kitten/standards",
     "1.3.6.1.4.1.57264.1.14": "refs/heads/main",
+    "1.3.6.1.4.1.57264.1.15": CRUX_REPOSITORY.repositoryId,
+    "1.3.6.1.4.1.57264.1.17": CRUX_REPOSITORY.ownerId,
     "1.3.6.1.4.1.57264.1.18": CERTIFICATE_IDENTITY,
     "1.3.6.1.4.1.57264.1.20": "workflow_dispatch",
-    "1.3.6.1.4.1.57264.1.23": "crux-npm",
-    "1.3.6.1.4.1.57264.1.24":
-      "repo:clockwork-kitten/standards:environment:crux-npm",
+    "1.3.6.1.4.1.57264.1.23": DEPLOYMENT_ENVIRONMENT,
+    "1.3.6.1.4.1.57264.1.24": githubEnvironmentSubject(
+      CRUX_REPOSITORY,
+      DEPLOYMENT_ENVIRONMENT,
+    ),
   },
 };
 const PACKAGE_NAME = "@clockwork-kitten/crux";
 const PACKAGE_PATH = "@clockwork-kitten%2fcrux";
 const PROVENANCE_PREDICATE = "https://slsa.dev/provenance/v1";
 const REGISTRY = "https://registry.npmjs.org";
-const RETRY_COUNT = 10;
 const RETRY_DELAY_MS = 6000;
+const REGISTRY_PROPAGATION_TIMEOUT_MS = 180_000;
+const RETRY_COUNT =
+  Math.floor(REGISTRY_PROPAGATION_TIMEOUT_MS / RETRY_DELAY_MS) + 1;
 
 export function derUtf8String(value) {
   const bytes = Buffer.from(value, "utf8");
   return Buffer.concat([Buffer.from([12]), derLength(bytes.length), bytes]);
+}
+
+export function githubEnvironmentSubject(repository, environment) {
+  for (const [field, value] of Object.entries(repository)) {
+    const pattern = field.endsWith("Id")
+      ? /^[1-9][0-9]*$/
+      : /^[A-Za-z0-9_.-]+$/;
+    if (!pattern.test(value)) {
+      throw new Error(`invalid GitHub repository ${field}: ${value}`);
+    }
+  }
+  if (!/^[A-Za-z0-9_.-]+$/.test(environment)) {
+    throw new Error(`invalid GitHub deployment environment: ${environment}`);
+  }
+  return `repo:${repository.ownerLogin}@${repository.ownerId}/${repository.repositoryName}@${repository.repositoryId}:environment:${environment}`;
 }
 
 export async function verifyAttestation(

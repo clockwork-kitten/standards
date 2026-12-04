@@ -59,6 +59,10 @@ describe("Crux publication workflow", () => {
     expect(workflow).toContain(
       "bootstrap is permanently disabled once any package version exists",
     );
+    expect(workflow).toContain("Refuse bootstrap after package creation");
+    expect(workflow).toContain(
+      "bootstrap is permanently disabled (registry HTTP $status)",
+    );
     expect(workflow).toContain("environment: crux-npm");
     expect(workflow.match(/environment: crux-npm/g)).toHaveLength(2);
     expect(workflow).toContain(
@@ -85,12 +89,20 @@ describe("Crux publication workflow", () => {
     expect(verifier).toContain("bundleFromJSON(provenance.bundle)");
     expect(verifier).toContain("subjectAlternativeName");
     expect(verifier).toContain("extensions: { issuer:");
-    expect(verifier).toContain('"1.3.6.1.4.1.57264.1.23": "crux-npm"');
     expect(verifier).toContain(
-      "repo:clockwork-kitten/standards:environment:crux-npm",
+      '"1.3.6.1.4.1.57264.1.23": DEPLOYMENT_ENVIRONMENT',
     );
+    expect(verifier).toContain(
+      '"1.3.6.1.4.1.57264.1.24": githubEnvironmentSubject(',
+    );
+    expect(verifier).toContain("CRUX_REPOSITORY,");
+    expect(verifier).toContain("DEPLOYMENT_ENVIRONMENT,");
     expect(verifier).toContain("ctlogThreshold: 1");
     expect(verifier).toContain("tlogThreshold: 1");
+    expect(verifier).toContain("REGISTRY_PROPAGATION_TIMEOUT_MS = 180_000");
+    expect(verifier).toContain(
+      "Math.floor(REGISTRY_PROPAGATION_TIMEOUT_MS / RETRY_DELAY_MS) + 1",
+    );
     expect(verifier).toContain(
       "published tarball does not match dist.integrity",
     );
