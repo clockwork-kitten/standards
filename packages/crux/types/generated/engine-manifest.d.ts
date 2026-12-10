@@ -24,13 +24,9 @@ export type EngineManifest = {
   implementedRuleIds: string[];
   vectorCoverageIds: string[];
   capabilities: string[];
-  /**
-   * @minItems 1
-   */
-  commandClasses: [
-    "static" | "executing" | "fix" | "report" | "policy-operation",
-    ...("static" | "executing" | "fix" | "report" | "policy-operation")[],
-  ];
+  commandClasses: (
+    "static" | "executing" | "fix" | "report" | "policy-operation"
+  )[];
   fixerFileClasses: (
     | "documentation"
     | "source"
