@@ -231,7 +231,10 @@ missing IDs, duplicate IDs, removed-ID reuse, zero or multiple owners, and
 overlapping ownership tuples assigned to different engines.
 
 Engine manifests bind Canon, Crucible, and Conform to their exact package
-identities. Development-only catalog validation reconciles manifest rule,
+identities. The required `commandClasses` array may be empty when an engine
+supports no command classes; populated arrays contain unique values from
+`static`, `executing`, `fix`, `report`, and `policy-operation`.
+Development-only catalog validation reconciles manifest rule,
 vector, and capability claims against supplied policy records, including
 complete coverage for applicable owned rules. This relational validation is
 not exported from the inert package and does not add runtime behavior.

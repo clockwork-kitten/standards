@@ -5,6 +5,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { EngineManifest } from "../types/index.js";
+
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SCHEMA_DIRECTORY = join(PACKAGE_ROOT, "schemas");
 const SCHEMA_FILES = [
@@ -275,6 +277,40 @@ describe("authoritative schemas", () => {
         `${pair.engine} -> ${pair.packageName}`,
       ).toBe(false);
     }
+  });
+
+  test("validates engine command classes, including no supported classes", async () => {
+    const ajv = await createValidator();
+    const validateManifest = ajv.getSchema(
+      "https://schemas.clockwork-kitten.dev/crux/engine-manifest/1",
+    );
+    const emptyCommandClasses: EngineManifest["commandClasses"] = [];
+    expect(
+      validateManifest?.({
+        ...validManifest,
+        commandClasses: emptyCommandClasses,
+      }),
+    ).toBe(true);
+    for (const commandClasses of [
+      ["static"],
+      ["static", "executing", "fix", "report", "policy-operation"],
+    ]) {
+      expect(validateManifest?.({ ...validManifest, commandClasses })).toBe(
+        true,
+      );
+    }
+    for (const commandClasses of [
+      ["static", "static"],
+      ["static", "unsupported"],
+    ]) {
+      expect(validateManifest?.({ ...validManifest, commandClasses })).toBe(
+        false,
+      );
+    }
+    const withoutCommandClasses = Object.fromEntries(
+      Object.entries(validManifest).filter(([key]) => key !== "commandClasses"),
+    );
+    expect(validateManifest?.(withoutCommandClasses)).toBe(false);
   });
 
   test("rejects unknown critical fields and invalid owner shapes", async () => {

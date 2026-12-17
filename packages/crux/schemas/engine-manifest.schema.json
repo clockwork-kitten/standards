@@ -89,7 +89,6 @@
       "items": {
         "enum": ["static", "executing", "fix", "report", "policy-operation"]
       },
-      "minItems": 1,
       "uniqueItems": true
     },
     "fixerFileClasses": {
