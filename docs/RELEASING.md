@@ -127,9 +127,10 @@ GitHub OIDC identity directly; no registry credential is present.
    Keep the workflow run URL and the exact 45-file
    `packages/crux/test/distribution/tarball-files.json` manifest as release evidence.
 
-npm versions are immutable: retry a failed publication with the same version only when npm still
-returns `404`; after a successful publish, increment the prerelease version. Releases use only the
-`next` dist-tag during 0.x prerelease development and never overwrite a published version.
+npm versions are immutable. Never rerun the combined publish job to recover verification, even
+if a registry read returns `404`. Retain the run URL, attempt log and last error; escalate to
+maintainers to reconcile the publication and verify the existing artifact read-only. A new
+release requires a new approved version. Releases use only the `next` dist-tag during 0.x.
 
 ### Initial production evidence
 
@@ -206,9 +207,14 @@ Operational lessons from the sequence are permanent release constraints:
 - `npm version` is workspace-coupled and can attempt unrelated dependency reconciliation. Mutate
   only `packages/crux/package.json` with `npm pkg set "version=$VERSION" --workspaces=false`; keep
   the committed source version at `0.0.0`, and re-pack after mutation.
-- The first package version may need registry propagation time before exact-version metadata and
-  attestations become readable. Post-publish verification therefore retries within a bounded
-  window and still requires exact integrity and provenance.
+- After npm succeeds, match its JSON result against public npm, the Crux name and the requested
+  prerelease. Only an exact metadata `404` identifying that missing version or matching `ETARGET`
+  may repeat. Starts are at least six seconds apart, at most 31 attempts, with no start at or
+  beyond the shared 180-second deadline. Request and body time count. Tarball and attestation
+  reads, digest checks against the publication and signed provenance verification run once.
+  Ambiguous responses, authentication and verification failures stop immediately. On false
+  recovery, timing risk or check drift, revert the verifier and workflow together by PR;
+  never republish or bypass approval. Observe live behavior at the next authorized release.
 - GitHub's current environment OIDC subject includes numeric owner and repository IDs as well as
   names. Verification must bind that numeric subject plus the workflow, protected ref, environment,
   run attempt, and source commit; do not accept the former names-only subject.

@@ -74,6 +74,17 @@ describe("Crux publication workflow", () => {
     expect(workflow).toContain(
       "npx --yes npm@12.2.3 publish --access public --provenance --tag next",
     );
+    expect(workflow.match(/\bnpm@\S+ publish\b/g)).toHaveLength(1);
+    expect(workflow).toContain("registry=https://registry.npmjs.org");
+    expect(workflow).toContain(
+      '--registry="$registry" --dry-run=false --json > "$RUNNER_TEMP/crux-publication.json"',
+    );
+    expect(workflow).toContain(
+      "PUBLISHED_REGISTRY: ${{ steps.publication.outputs.registry }}",
+    );
+    expect(workflow).toContain(
+      'verify-published-package.mjs "$VERSION" "$RUNNER_TEMP/crux-publication.json"',
+    );
     expect(workflow).not.toContain("bootstrap");
     expect(workflow).not.toContain("NPM_BOOTSTRAP_TOKEN");
     expect(workflow).not.toContain("NODE_AUTH_TOKEN");
