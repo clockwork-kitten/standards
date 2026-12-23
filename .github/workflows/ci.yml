@@ -7,6 +7,8 @@ name: ci
 # TypeScript typecheck), and the repo-hygiene/reusable-markdown workflows round
 # out the checks.
 
+# Keep runs independent: even a non-cancelling concurrency group can evict
+# newer pending work on a delayed event or retry. See README: CI supersession.
 on:
   pull_request:
   push:

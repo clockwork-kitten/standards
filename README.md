@@ -146,6 +146,24 @@ export default defineConfig({
 });
 ```
 
+## CI supersession
+
+From a trusted checkout, run `bun packages/conform/scripts/ci-supersession.ts refs/heads/main`
+or replace the full ref with an open PR number. The operator tool uses `gh api` GETs only.
+It compares the current head with the highest matching CI run number. `stale` lists older
+active first attempts on different SHAs, not instructions to cancel. Main is the only
+push branch in `ci.yml`; PRs use a separate namespace. Release, Crux distribution,
+approvals, publication and public verification are outside this workflow.
+
+Incomplete inventory, ambiguous ordering or association, a delayed head or a newest
+retry prevents a positive diagnosis. Keep all attempts independent: even a pending
+concurrency slot can displace newer work, and a snapshot cannot guarantee ordering
+at cancellation time. Automatic cancellation remains off
+([follow-up](https://github.com/clockwork-kitten/studio-board/issues/190)).
+On uncertainty or a [required check](docs/research/ci-baseline-standards.md) mismatch,
+retain run and attempt links, stop using the report and escalate to maintainers.
+Revert the diagnostic if incorrect; never relax gates or republish to recover.
+
 ## Status
 
 **Phase C in progress** — `packages/conform` is now the orchestrator: it delegates docs
