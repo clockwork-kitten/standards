@@ -12,6 +12,10 @@
 ## Reference docs
 
 - [Releasing — standards](docs/RELEASING.md): How the studio standards home cuts releases. Consuming repos pin to tags published here, so releases are deliberate and versioned. The release workflow (.github/workflows/release.yml) automates the mechanics; a human still decides when and what to release.
+- [Canon CI baseline](docs/research/ci-baseline-canon.md): Verified for sampled refs, 2026-12-23. Direct CI and the release caller each request two macOS runners per full matrix. The push acquired only one on its first attempt. Evidence method and scope.
+- [Crucible CI baseline](docs/research/ci-baseline-crucible.md): Verified for sampled refs, 2026-12-23. CI, pre-publication verification and public proof each request two macOS runners per full matrix. Four jobs never acquired a runner; three different jobs ran and failed resolving the published version. Evidence method and scope.
+- [Standards / Crux: execution and check baseline](docs/research/ci-baseline-standards.md): Verified for sampled refs, 2026-12-23. All three required checks matched the configured app on both PR and push. Standards and Crux use Linux only. Evidence method and scope.
+- [CI check producers and runner demand](docs/research/ci-baseline.md): This 2026-12-23 GitHub snapshot compares required checks with actual CI and release jobs. Each linked inventory can be reviewed independently. Conform awaits a separate post-merge inventory.
 - [Prior art — Deterministic structural tools for conformant Markdown](docs/research/markdown-structural-tooling-prior-art.md): Prior-art scan for the IDEAS.md entry "Deterministic structural tools for conformant Markdown". Compiled 2026-09-04 by a read-only research session (josephcarey-scaling-carnival); preserved here verbatim.
 - [Standards architecture — where a standard lives](docs/STANDARDS-ARCHITECTURE.md): How the studio's engineering standards fit together, and the one rule for deciding where a new standard belongs. The studio invariant (ops CK-004): AI proposes freely → a machine-checkable standard constrains how → a human still merges.
 
