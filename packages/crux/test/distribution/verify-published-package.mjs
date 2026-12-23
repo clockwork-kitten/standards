@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { appendFile } from "node:fs/promises";
+import { appendFile, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 const require = createRequire(
@@ -202,6 +203,166 @@ export async function verifyAttestation(
   };
 }
 
+export async function verifyPublishedPackage(
+  { identity, publication, receiptPath, registry, version },
+  {
+    deadline = AbortSignal.timeout,
+    loadRoot = getTrustedRoot,
+    log = console.error,
+    now = () => performance.now(),
+    onTimeout,
+    request = fetch,
+    verify = verifyAttestation,
+    // Node timers truncate to milliseconds and may wake slightly early.
+    wait = (ms, signal) => sleep(ms + 1, undefined, { signal }),
+  } = {},
+) {
+  const isValidVersion =
+    typeof version === "string" &&
+    /^0\.[0-9]+\.[0-9]+-[0-9A-Za-z-][0-9A-Za-z.-]*$/.test(version) &&
+    !version.includes("..") &&
+    !version.endsWith(".");
+  const metadataUrl = `${REGISTRY}/${PACKAGE_PATH}/${isValidVersion ? version : "<invalid>"}`;
+  const start = now();
+  const signal = deadline(REGISTRY_PROPAGATION_TIMEOUT_MS);
+  const elapsed = () => now() - start;
+  const remaining = () => REGISTRY_PROPAGATION_TIMEOUT_MS - elapsed();
+  let attempt = 0;
+  let phase = "RECEIPT_INVALID";
+  const report = (message) =>
+    log(
+      `${metadataUrl} attempt=${attempt}/${RETRY_COUNT} elapsed=${Math.floor(elapsed())}ms ${phase}: ${message}`,
+    );
+  const checkDeadline = () => {
+    if (signal.aborted || remaining() <= 0) {
+      throw new Error("registry proof deadline exceeded");
+    }
+  };
+  const read = async (url, isBinary = false) => {
+    checkDeadline();
+    const response = await request(url, {
+      headers: {
+        accept: isBinary ? "application/octet-stream" : "application/json",
+      },
+      redirect: "error",
+      signal,
+    });
+    checkDeadline();
+    if (!response.ok) {
+      phase += `_HTTP_${response.status}`;
+      if (
+        url === metadataUrl &&
+        response.status === 404 &&
+        isMissingVersion(await response.json(), version)
+      ) {
+        checkDeadline();
+        return;
+      }
+      throw new Error(`unexpected HTTP ${response.status}`);
+    }
+    const result = isBinary
+      ? Buffer.from(await response.arrayBuffer())
+      : await response.json();
+    checkDeadline();
+    return result;
+  };
+
+  // TUF can make multiple requests and has no proof-wide AbortSignal.
+  const timeout = () => {
+    report("deadline exceeded");
+    onTimeout?.();
+  };
+  signal.addEventListener("abort", timeout, { once: true });
+  try {
+    const receipt = receiptPath
+      ? JSON.parse(await readFile(receiptPath, "utf8"))
+      : publication;
+    const published = receipt?.[PACKAGE_NAME];
+    if (
+      registry !== REGISTRY ||
+      !isValidVersion ||
+      Object.keys(receipt ?? {}).length !== 1 ||
+      published?.name !== PACKAGE_NAME ||
+      published.version !== version ||
+      published.id !== `${PACKAGE_NAME}@${version}` ||
+      !/^sha512-[A-Za-z0-9+/]{86}==$/.test(published.integrity)
+    ) {
+      throw new Error(
+        "expected a successful exact Crux publication on public npm",
+      );
+    }
+    phase = "ACTIONS_IDENTITY";
+    const expectedIdentity =
+      identity ?? githubActionsIdentityFromEnvironment(process.env);
+    let metadata;
+    for (attempt = 1; attempt <= RETRY_COUNT; attempt += 1) {
+      checkDeadline();
+      phase = "METADATA_READ";
+      report("resolving");
+      const started = now();
+      metadata = await read(metadataUrl);
+      if (metadata !== undefined) break;
+      report("exact version absent");
+      const nextStart = started + RETRY_DELAY_MS;
+      if (
+        attempt === RETRY_COUNT ||
+        nextStart >= start + REGISTRY_PROPAGATION_TIMEOUT_MS
+      ) {
+        phase = "ABSENCE_EXHAUSTED";
+        throw new Error("exact version absent; retry budget exhausted");
+      }
+      phase = "RETRY_TIMER";
+      const delay = Math.ceil(nextStart - now());
+      if (delay > 0) await wait(delay, signal);
+      if (now() < nextStart) throw new Error("retry timer returned early");
+    }
+
+    phase = "METADATA_INVALID";
+    const fields = verifyMetadata(metadata, version);
+    if (fields.integrity !== published.integrity) {
+      phase = "RECEIPT_DIGEST_MISMATCH";
+      throw new Error("registry integrity differs from npm publish");
+    }
+    phase = "TARBALL_READ";
+    const tarballBytes = await read(fields.tarball, true);
+    phase = "TARBALL_DIGEST_MISMATCH";
+    const actualIntegrity = `sha512-${createHash("sha512")
+      .update(tarballBytes)
+      .digest("base64")}`;
+    if (actualIntegrity !== fields.integrity) {
+      throw new Error("published tarball does not match dist.integrity");
+    }
+    phase = "ATTESTATION_READ";
+    const document = await read(fields.attestationUrl);
+    phase = "TRUST_ROOT";
+    checkDeadline();
+    const available = Math.floor(remaining());
+    const trustedRoot = await loadRoot({
+      retry: 0,
+      timeout: Math.min(5000, available),
+    });
+    checkDeadline();
+    phase = "PROVENANCE_VERIFICATION";
+    const attestation = await verify(document, {
+      identity: expectedIdentity,
+      integrity: fields.integrity,
+      packageName: PACKAGE_NAME,
+      trustedRoot,
+      version,
+    });
+    checkDeadline();
+    report("verified");
+    return { attestation, metadataUrl, version, ...fields };
+  } catch (error) {
+    if (!signal.aborted) {
+      report(remaining() <= 0 ? "deadline exceeded" : "verification failed");
+    }
+    throw error;
+  } finally {
+    signal.removeEventListener("abort", timeout);
+  }
+}
+
 function derLength(length) {
   if (length < 128) {
     return Buffer.from([length]);
@@ -213,22 +374,14 @@ function derLength(length) {
   return Buffer.from([0x80 | bytes.length, ...bytes]);
 }
 
-async function fetchBytes(url) {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`${url} returned HTTP ${response.status}`);
-  }
-  return Buffer.from(await response.arrayBuffer());
-}
-
-async function fetchJson(url) {
-  const response = await fetch(url, {
-    headers: { accept: "application/json" },
-  });
-  if (!response.ok) {
-    throw new Error(`${url} returned HTTP ${response.status}`);
-  }
-  return response.json();
+function isMissingVersion(body, version) {
+  return (
+    body === `version not found: ${version}` ||
+    (body?.code === "ETARGET" &&
+      body.message ===
+        `No matching version found for ${PACKAGE_NAME}@${version}.` &&
+      Object.keys(body).length === 2)
+  );
 }
 
 function packagePurl(packageName, version) {
@@ -292,51 +445,34 @@ function verifyMetadata(metadata, version) {
   return { attestationUrl, integrity, predicateType, tarball };
 }
 
-async function verifyPublishedPackage(version, identity) {
-  const metadataUrl = `${REGISTRY}/${PACKAGE_PATH}/${version}`;
-  let lastError;
-
-  for (let attempt = 1; attempt <= RETRY_COUNT; attempt += 1) {
-    try {
-      const metadata = await fetchJson(metadataUrl);
-      const fields = verifyMetadata(metadata, version);
-      const tarballBytes = await fetchBytes(fields.tarball);
-      const actualIntegrity = `sha512-${createHash("sha512")
-        .update(tarballBytes)
-        .digest("base64")}`;
-      if (actualIntegrity !== fields.integrity) {
-        throw new Error("published tarball does not match dist.integrity");
-      }
-      const attestation = await verifyAttestation(
-        await fetchJson(fields.attestationUrl),
-        { identity, integrity: fields.integrity, version },
-      );
-      return { attestation, metadataUrl, version, ...fields };
-    } catch (error) {
-      lastError = error;
-      console.error(`verification attempt ${attempt}/${RETRY_COUNT}:`, error);
-      if (attempt < RETRY_COUNT) {
-        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-      }
-    }
-  }
-
-  throw new Error("published package failed registry verification", {
-    cause: lastError,
-  });
-}
-
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const version = process.argv[2];
-  if (!version) {
-    throw new Error("usage: verify-published-package.mjs <version>");
+  if (!version || !process.argv[3]) {
+    throw new Error(
+      "usage: verify-published-package.mjs <version> <publication.json>",
+    );
   }
 
-  const identity = githubActionsIdentityFromEnvironment(process.env);
-  const evidence = await verifyPublishedPackage(version, identity);
+  let evidence;
+  try {
+    evidence = await verifyPublishedPackage(
+      {
+        receiptPath: process.argv[3],
+        registry: process.env.PUBLISHED_REGISTRY,
+        version,
+      },
+      // eslint-disable-next-line unicorn/no-process-exit -- The CLI must stop even during non-abortable TUF requests.
+      { onTimeout: () => process.exit(1) },
+    );
+  } catch {
+    // Registry and client exceptions can contain credentials or response bodies.
+    throw new Error(
+      "Crux publication result invalid or registry proof failed; see phase log",
+    );
+  }
   const output = JSON.stringify(evidence, undefined, 2);
   console.log(output);
 

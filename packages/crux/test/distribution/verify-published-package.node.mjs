@@ -11,6 +11,7 @@ import {
   githubActionsIdentity,
   githubEnvironmentSubject,
   verifyAttestation,
+  verifyPublishedPackage,
 } from "./verify-published-package.mjs";
 
 const require = createRequire(
@@ -44,6 +45,291 @@ const TRUSTED_ROOT = TrustedRoot.fromJSON(TRUSTED_ROOT_JSON);
 const FIXTURE_IDENTITY = githubActionsIdentity(
   PROVENANCE_EVIDENCE.githubActionsContext,
 );
+
+const registry = "https://registry.npmjs.org";
+const { name, version } = METADATA;
+const metadataUrl = `${registry}/@clockwork-kitten%2fcrux/${version}`;
+const tarball = Buffer.from("controlled Crux tarball");
+const integrity = `sha512-${createHash("sha512").update(tarball).digest("base64")}`;
+const metadata = { ...METADATA, dist: { ...METADATA.dist, integrity } };
+const absent = () =>
+  Response.json(`version not found: ${version}`, { status: 404 });
+const target = {
+  code: "ETARGET",
+  message: `No matching version found for ${name}@${version}.`,
+};
+
+function scenario(responses, overrides = {}) {
+  let time = 0;
+  const events = [];
+  const logs = [];
+  const signals = new Set();
+  function publish() {
+    events.push("publish");
+    return { [name]: { id: `${name}@${version}`, integrity, name, version } };
+  }
+  const run = (input = {}) =>
+    verifyPublishedPackage(
+      {
+        identity: FIXTURE_IDENTITY,
+        publication: publish(),
+        registry,
+        version,
+        ...input,
+      },
+      {
+        loadRoot: async ({ retry }) => {
+          assert.equal(retry, 0);
+          events.push("root");
+          return TRUSTED_ROOT;
+        },
+        log: (line) => {
+          logs.push(line);
+        },
+        now: () => time,
+        request: async (url, options) => {
+          events.push([url, time]);
+          assert.equal(options.redirect, "error");
+          assert.ok(options.signal instanceof AbortSignal);
+          signals.add(options.signal);
+          const [response, duration = 0] = responses.shift();
+          time += duration;
+          return response;
+        },
+        verify: async (document, options) => {
+          events.push("verify");
+          assert.deepEqual(document, ATTESTATION);
+          assert.deepEqual(options, { ...fixtureOptions(), integrity });
+          return { subject: name };
+        },
+        wait: async (ms) => {
+          time += ms;
+        },
+        ...overrides,
+      },
+    );
+  return { events, logs, run, signals };
+}
+
+for (const [label, responses, starts] of [
+  ["immediate", [], [0]],
+  [
+    "delayed",
+    [
+      [absent(), 250],
+      [Response.json(target, { status: 404 }), 8000],
+    ],
+    [0, 6000, 14_000],
+  ],
+]) {
+  test(`${label} visibility: one publication, only metadata repeats`, async () => {
+    const proof = scenario([
+      ...responses,
+      [Response.json(metadata)],
+      [new Response(tarball)],
+      [Response.json(ATTESTATION)],
+    ]);
+    const result = await proof.run();
+    assert.equal(result.integrity, integrity);
+    assert.deepEqual(proof.events, [
+      "publish",
+      ...starts.map((ms) => [metadataUrl, ms]),
+      [metadata.dist.tarball, starts.at(-1)],
+      [metadata.dist.attestations.url, starts.at(-1)],
+      "root",
+      "verify",
+    ]);
+    assert.equal(proof.signals.size, 1);
+    assert.ok(
+      proof.logs
+        .at(-1)
+        .includes(
+          `${metadataUrl} attempt=${starts.length}/31 elapsed=${starts.at(-1)}ms`,
+        ),
+    );
+  });
+}
+
+test("sustained absence stops before a start at the deadline", async () => {
+  const proof = scenario(Array.from({ length: 31 }, () => [absent()]));
+  await assert.rejects(proof.run(), /retry budget exhausted/);
+  assert.deepEqual(proof.events, [
+    "publish",
+    ...Array.from({ length: 30 }, (_, i) => [metadataUrl, i * 6000]),
+  ]);
+  assert.match(
+    proof.logs.at(-1),
+    /attempt=30\/31 elapsed=174000ms ABSENCE_EXHAUSTED/,
+  );
+});
+
+test("slow reads consume the same budget through the last response", async () => {
+  const proof = scenario([
+    [absent(), 170_000],
+    [Response.json(metadata), 5000],
+    [new Response(tarball), 4000],
+    [Response.json(ATTESTATION), 1000],
+  ]);
+  await assert.rejects(proof.run(), /deadline/);
+  assert.deepEqual(proof.events, [
+    "publish",
+    [metadataUrl, 0],
+    [metadataUrl, 170_000],
+    [metadata.dist.tarball, 175_000],
+    [metadata.dist.attestations.url, 179_000],
+  ]);
+  assert.equal(proof.signals.size, 1);
+  assert.match(proof.logs.at(-1), /elapsed=180000ms .*deadline/);
+});
+
+for (const pending of ["ATTESTATION_READ", "TRUST_ROOT"]) {
+  test(`the original deadline interrupts pending ${pending}`, async () => {
+    const controller = new AbortController();
+    const started = Promise.withResolvers();
+    const stalled = Promise.withResolvers();
+    const hold = () => {
+      started.resolve();
+      return stalled.promise;
+    };
+    const body =
+      pending === "ATTESTATION_READ"
+        ? { json: hold, ok: true }
+        : Response.json(ATTESTATION);
+    let timeouts = 0;
+    const proof = scenario(
+      [[absent()], [Response.json(metadata)], [new Response(tarball)], [body]],
+      {
+        deadline: (ms) => {
+          assert.equal(ms, 180_000);
+          return controller.signal;
+        },
+        loadRoot: hold,
+        onTimeout: () => {
+          timeouts += 1;
+        },
+      },
+    );
+    const result = proof.run();
+    await started.promise;
+    assert.deepEqual(proof.signals, new Set([controller.signal]));
+    controller.abort();
+    assert.equal(timeouts, 1);
+    assert.ok(proof.logs.at(-1).includes(`${pending}: deadline exceeded`));
+    stalled.resolve(TRUSTED_ROOT);
+    await assert.rejects(result, /deadline/);
+    assert.deepEqual(proof.events, [
+      "publish",
+      [metadataUrl, 0],
+      [metadataUrl, 6000],
+      [metadata.dist.tarball, 6000],
+      [metadata.dist.attestations.url, 6000],
+    ]);
+  });
+}
+
+test("reports distinct safe reasons without echoing arbitrary errors", async () => {
+  for (const [response, code] of [
+    [Response.json({ ...metadata, name: "private-value" }), "METADATA_INVALID"],
+    [Response.json(METADATA), "RECEIPT_DIGEST_MISMATCH"],
+    [Response.json({}, { status: 401 }), "METADATA_READ_HTTP_401"],
+    [Response.json(metadata), "PROVENANCE_VERIFICATION"],
+  ]) {
+    const proof = scenario(
+      [[response], [new Response(tarball)], [Response.json(ATTESTATION)]],
+      {
+        verify: () => {
+          throw new Error("private-value");
+        },
+      },
+    );
+    await assert.rejects(proof.run());
+    assert.equal(
+      proof.logs.at(-1),
+      `${metadataUrl} attempt=1/31 elapsed=0ms ${code}: verification failed`,
+    );
+    assert.doesNotMatch(proof.logs.join(" "), /private-value/);
+    assert.equal(
+      proof.events.length,
+      code === "PROVENANCE_VERIFICATION" ? 5 : 2,
+    );
+  }
+});
+
+test("refuses missing or mismatched publication evidence before resolution", async () => {
+  for (const input of [
+    { registry: "https://example.org" },
+    { version: "next" },
+    { version: "0.1.0-alpha.2" },
+    { publication: {} },
+    {
+      publication: {
+        [name]: { id: `${name}@${version}`, integrity, name: "other", version },
+      },
+    },
+  ]) {
+    const proof = scenario([]);
+    await assert.rejects(proof.run(input), /exact Crux publication/);
+    assert.deepEqual(proof.events, ["publish"]);
+    assert.match(
+      proof.logs.at(-1),
+      /attempt=0\/31 elapsed=0ms RECEIPT_INVALID/,
+    );
+  }
+});
+
+test("no retry for wrong targets, ambiguous absence, auth or malformed metadata", async () => {
+  for (const response of [
+    Response.json("version not found: 0.1.0-alpha.2", { status: 404 }),
+    Response.json(
+      { ...target, message: target.message.replace(name, "other") },
+      { status: 404 },
+    ),
+    Response.json({ ...target, detail: "private-value" }, { status: 404 }),
+    Response.json({ error: "Not found" }, { status: 404 }),
+    ...[401, 403, 429, 500].map((status) => Response.json(target, { status })),
+    new Response("private-value", { status: 404 }),
+    Response.json({ ...metadata, name: "other" }),
+    Response.json({ ...metadata, version: "next" }),
+    Response.json({
+      ...metadata,
+      dist: { ...metadata.dist, tarball: "https://private-value@example.org" },
+    }),
+    Response.json(METADATA),
+  ]) {
+    const proof = scenario([[response]]);
+    await assert.rejects(proof.run());
+    assert.deepEqual(proof.events, ["publish", [metadataUrl, 0]]);
+    assert.doesNotMatch(proof.logs.join(" "), /private-value/);
+    assert.match(proof.logs.at(-1), /verification failed/);
+  }
+});
+
+test("tarball, attestation and verification errors never restart resolution", async () => {
+  for (const [responses, count] of [
+    [[absent()], 2],
+    [[new Response("wrong bytes")], 2],
+    [[new Response(tarball), absent()], 3],
+    [[new Response(tarball), Response.json(ATTESTATION)], 3],
+  ]) {
+    const proof = scenario(
+      [[Response.json(metadata)], ...responses.map((response) => [response])],
+      {
+        verify: verifyAttestation,
+      },
+    );
+    await assert.rejects(
+      proof.run(),
+      /unexpected HTTP|dist.integrity|provenance subject/,
+    );
+    assert.deepEqual(proof.events, [
+      "publish",
+      [metadataUrl, 0],
+      [metadata.dist.tarball, 0],
+      ...(count === 3 ? [[metadata.dist.attestations.url, 0]] : []),
+      ...(count === 3 && responses.at(-1).ok ? ["root"] : []),
+    ]);
+  }
+});
 
 function fixtureOptions(identity = FIXTURE_IDENTITY) {
   return {

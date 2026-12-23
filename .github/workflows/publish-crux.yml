@@ -118,9 +118,21 @@ jobs:
         working-directory: packages/crux/test/distribution/verifier
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Publish public package with OIDC provenance
+        id: publication
         working-directory: packages/crux
-        run: npx --yes npm@12.2.3 publish --access public --provenance --tag next
+        run: |
+          set -euo pipefail
+          registry=https://registry.npmjs.org
+          scoped=$(npm config get @clockwork-kitten:registry --workspaces=false)
+          if [[ "$scoped" != undefined && "${scoped%/}" != "$registry" ]]; then
+            echo "::error::unexpected Crux scope registry"
+            exit 1
+          fi
+          npx --yes npm@12.2.3 publish --access public --provenance --tag next \
+            --registry="$registry" --dry-run=false --json > "$RUNNER_TEMP/crux-publication.json"
+          echo "registry=$registry" >> "$GITHUB_OUTPUT"
       - name: Verify public artifact and npm attestation
         env:
+          PUBLISHED_REGISTRY: ${{ steps.publication.outputs.registry }}
           VERSION: ${{ inputs.version }}
-        run: node packages/crux/test/distribution/verify-published-package.mjs "$VERSION"
+        run: node packages/crux/test/distribution/verify-published-package.mjs "$VERSION" "$RUNNER_TEMP/crux-publication.json"
