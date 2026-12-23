@@ -204,8 +204,9 @@ export async function verifyAttestation(
 }
 
 export async function verifyPublishedPackage(
-  { identity, publication, registry, version },
+  { identity, publication, receiptPath, registry, version },
   {
+    deadline = AbortSignal.timeout,
     loadRoot = getTrustedRoot,
     log = console.error,
     now = () => performance.now(),
@@ -216,31 +217,18 @@ export async function verifyPublishedPackage(
     wait = (ms, signal) => sleep(ms + 1, undefined, { signal }),
   } = {},
 ) {
-  const published = publication?.[PACKAGE_NAME];
-  if (
-    registry !== REGISTRY ||
-    typeof version !== "string" ||
-    !/^0\.[0-9]+\.[0-9]+-[0-9A-Za-z-][0-9A-Za-z.-]*$/.test(version) ||
-    version.includes("..") ||
-    version.endsWith(".") ||
-    Object.keys(publication ?? {}).length !== 1 ||
-    published?.name !== PACKAGE_NAME ||
-    published.version !== version ||
-    published.id !== `${PACKAGE_NAME}@${version}` ||
-    !/^sha512-[A-Za-z0-9+/]{86}==$/.test(published.integrity)
-  ) {
-    throw new Error(
-      "expected a successful exact Crux publication on public npm",
-    );
-  }
-
-  const metadataUrl = `${REGISTRY}/${PACKAGE_PATH}/${version}`;
+  const isValidVersion =
+    typeof version === "string" &&
+    /^0\.[0-9]+\.[0-9]+-[0-9A-Za-z-][0-9A-Za-z.-]*$/.test(version) &&
+    !version.includes("..") &&
+    !version.endsWith(".");
+  const metadataUrl = `${REGISTRY}/${PACKAGE_PATH}/${isValidVersion ? version : "<invalid>"}`;
   const start = now();
-  const signal = AbortSignal.timeout(REGISTRY_PROPAGATION_TIMEOUT_MS);
+  const signal = deadline(REGISTRY_PROPAGATION_TIMEOUT_MS);
   const elapsed = () => now() - start;
   const remaining = () => REGISTRY_PROPAGATION_TIMEOUT_MS - elapsed();
   let attempt = 0;
-  let phase = "metadata";
+  let phase = "RECEIPT_INVALID";
   const report = (message) =>
     log(
       `${metadataUrl} attempt=${attempt}/${RETRY_COUNT} elapsed=${Math.floor(elapsed())}ms ${phase}: ${message}`,
@@ -261,7 +249,7 @@ export async function verifyPublishedPackage(
     });
     checkDeadline();
     if (!response.ok) {
-      phase += ` HTTP ${response.status}`;
+      phase += `_HTTP_${response.status}`;
       if (
         url === metadataUrl &&
         response.status === 404 &&
@@ -286,10 +274,30 @@ export async function verifyPublishedPackage(
   };
   signal.addEventListener("abort", timeout, { once: true });
   try {
+    const receipt = receiptPath
+      ? JSON.parse(await readFile(receiptPath, "utf8"))
+      : publication;
+    const published = receipt?.[PACKAGE_NAME];
+    if (
+      registry !== REGISTRY ||
+      !isValidVersion ||
+      Object.keys(receipt ?? {}).length !== 1 ||
+      published?.name !== PACKAGE_NAME ||
+      published.version !== version ||
+      published.id !== `${PACKAGE_NAME}@${version}` ||
+      !/^sha512-[A-Za-z0-9+/]{86}==$/.test(published.integrity)
+    ) {
+      throw new Error(
+        "expected a successful exact Crux publication on public npm",
+      );
+    }
+    phase = "ACTIONS_IDENTITY";
+    const expectedIdentity =
+      identity ?? githubActionsIdentityFromEnvironment(process.env);
     let metadata;
     for (attempt = 1; attempt <= RETRY_COUNT; attempt += 1) {
       checkDeadline();
-      phase = "metadata";
+      phase = "METADATA_READ";
       report("resolving");
       const started = now();
       metadata = await read(metadataUrl);
@@ -300,31 +308,33 @@ export async function verifyPublishedPackage(
         attempt === RETRY_COUNT ||
         nextStart >= start + REGISTRY_PROPAGATION_TIMEOUT_MS
       ) {
-        phase = "exact version absent; retry budget exhausted";
+        phase = "ABSENCE_EXHAUSTED";
         throw new Error("exact version absent; retry budget exhausted");
       }
+      phase = "RETRY_TIMER";
       const delay = Math.ceil(nextStart - now());
       if (delay > 0) await wait(delay, signal);
       if (now() < nextStart) throw new Error("retry timer returned early");
     }
 
-    phase = "metadata identity and integrity";
+    phase = "METADATA_INVALID";
     const fields = verifyMetadata(metadata, version);
     if (fields.integrity !== published.integrity) {
+      phase = "RECEIPT_DIGEST_MISMATCH";
       throw new Error("registry integrity differs from npm publish");
     }
-    phase = "tarball";
+    phase = "TARBALL_READ";
     const tarballBytes = await read(fields.tarball, true);
-    phase = "tarball integrity";
+    phase = "TARBALL_DIGEST_MISMATCH";
     const actualIntegrity = `sha512-${createHash("sha512")
       .update(tarballBytes)
       .digest("base64")}`;
     if (actualIntegrity !== fields.integrity) {
       throw new Error("published tarball does not match dist.integrity");
     }
-    phase = "attestation";
+    phase = "ATTESTATION_READ";
     const document = await read(fields.attestationUrl);
-    phase = "trust root";
+    phase = "TRUST_ROOT";
     checkDeadline();
     const available = Math.floor(remaining());
     const trustedRoot = await loadRoot({
@@ -332,9 +342,9 @@ export async function verifyPublishedPackage(
       timeout: Math.min(5000, available),
     });
     checkDeadline();
-    phase = "signature, identity and provenance";
+    phase = "PROVENANCE_VERIFICATION";
     const attestation = await verify(document, {
-      identity,
+      identity: expectedIdentity,
       integrity: fields.integrity,
       packageName: PACKAGE_NAME,
       trustedRoot,
@@ -344,7 +354,9 @@ export async function verifyPublishedPackage(
     report("verified");
     return { attestation, metadataUrl, version, ...fields };
   } catch (error) {
-    report(remaining() <= 0 ? "deadline exceeded" : "verification failed");
+    if (!signal.aborted) {
+      report(remaining() <= 0 ? "deadline exceeded" : "verification failed");
+    }
     throw error;
   } finally {
     signal.removeEventListener("abort", timeout);
@@ -444,14 +456,11 @@ if (
     );
   }
 
-  const identity = githubActionsIdentityFromEnvironment(process.env);
   let evidence;
   try {
-    const publication = JSON.parse(await readFile(process.argv[3], "utf8"));
     evidence = await verifyPublishedPackage(
       {
-        identity,
-        publication,
+        receiptPath: process.argv[3],
         registry: process.env.PUBLISHED_REGISTRY,
         version,
       },
